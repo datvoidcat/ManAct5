@@ -1,0 +1,12 @@
+How to Run
+
+Step 1: Start the system (Terminal 1)
+  $ ./start_system.sh
+
+Step 2: Run tests or client (Terminal 2)
+  $ python test_auction.py          # Run tests
+  $ python auction_client.py 5000 5001 5002  # client
+  $ python quickstart.py             #testing
+
+Step 3: Stop system (back to Terminal 1)
+  Press Ctrl+C

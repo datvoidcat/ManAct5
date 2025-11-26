@@ -1,0 +1,28 @@
+Introduction
+
+This project implements a small distributed auction service using multiple independent Python processes (nodes) that hold replicated copies of the auction state. I implemented client operations for placing bids and querying results, an asynchronous replication mechanism using versioned state updates, and a test-only synchronous mode ("--sync") that waits for acknowledgements from replicas to make test runs deterministic. The system demonstrates how replication provides resilience to one crash-stop failure and supports basic bidding semantics and queries.
+
+Architecture
+
+The system is an active-active replicated service made of N independent node processes. Each node maintains local state (highest bid, highest bidder, a bidders map, and a monotonically increasing state_version). Clients connect to any node and invoke RPC-like requests over TCP/JSON: `{'method':'bid', ...}` and `{'method':'result'}`. When a node accepts a write (a bid that changes local state), it increments its state_version and propagates a state_update message to its replica ports. By default propagation is asynchronous: the node queues the update and a background replication thread broadcasts `state_update` messages; recipients apply an update only if the incoming state_version is newer. For testing, an optional `--sync` mode causes the accepting node to send updates and wait (with a timeout) for acknowledgements from a majority of nodes before returning success, improving determinism for tests. Nodes detect failures by connection errors and continue operating (best-effort replication) against the remaining live nodes.
+
+Correctness 1 — Consistency (short)
+
+Simple definitions:
+- Linearizability: every operation looks like it happened at a single instant between call and response, and that instant respects real time.
+- Sequential consistency: there is a single order of all operations that matches each process’s program order (but not necessarily real time).
+
+What this system provides:
+- Default (async) mode: the system is eventually consistent. Writes are accepted locally and sent to replicas in the background, so reads may see stale values until replication finishes. This is simple and available, but not linearizable.
+- Test ("--sync") mode: the node that accepts a write waits for acknowledgements from a majority before reporting success. This makes writes durable on a majority and greatly reduces stale-read surprises in tests. It is not a full linearizability guarantee unless reads also check a majority or a leader.
+
+Correctness 2 — Failures and behavior (short)
+
+- No failures: async mode eventually converges — all nodes will learn the latest state. Sync mode makes a write visible on a majority before returning, so clients see more durable outcomes.
+- Crash-stop failures: a crashed node simply stops receiving updates; the rest continue. When the crashed node restarts it can catch up from peers using higher state_version values. Async mode keeps accepting writes on any live node (higher availability). Sync mode requires a majority to make progress, so it tolerates up to one failure for N=3 but will block or timeout if a quorum cannot be reached.
+
+Bottom line: async mode favors availability and eventual consistency; sync (quorum) mode favors durability and practical consistency for tests. Full strong consistency (linearizability) would require changing the read path so reads also observe majority-acknowledged writes.
+
+--- 
+
+If you want, I can also (a) add a short one-page `PROOF.txt` that gives a step-by-step sketch of why the versioning plus majority-ack approach enforces durable ordering in sync mode, or (b) convert this evaluation to Markdown and add it to the project docs. Which would you prefer?
